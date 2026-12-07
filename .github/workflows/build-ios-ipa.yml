@@ -1,0 +1,52 @@
+name: Build Unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_tag:
+        description: "Unique dispatch tag"
+        required: false
+        default: "manual"
+
+jobs:
+  build-ipa:
+    name: Build OpenScreens iOS IPA (arm64 unsigned)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+      - name: Build OpenScreens iOS (Release, arm64, unsigned)
+        run: |
+          xcodebuild build \
+            -project OpenScreens.xcodeproj \
+            -scheme "OpenScreens iOS" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+      - name: Package Unsigned IPA
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/OpenScreens.app"
+          test -d "$APP_PATH"
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Info.plist")
+          echo "Built version: $VERSION"
+          file "$APP_PATH/OpenScreens"
+          rm -rf Payload
+          mkdir -p Payload
+          cp -a "$APP_PATH" Payload/OpenScreens.app
+          IPA_NAME="OpenScreens-${VERSION}-ios-unsigned.ipa"
+          zip -r -y "$IPA_NAME" Payload >/dev/null
+          shasum -a 256 "$IPA_NAME" | tee "${IPA_NAME}.sha256"
+          ls -lh "$IPA_NAME"
+          mkdir -p dist
+          mv "$IPA_NAME" "${IPA_NAME}.sha256" dist/
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenScreens-iOS-IPA
+          path: dist/
+          retention-days: 7
